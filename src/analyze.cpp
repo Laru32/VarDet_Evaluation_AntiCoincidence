@@ -39,6 +39,10 @@ int main(int argc, char** argv)
     const int bufferSize = 1000; // Adjust buffer size as needed
     std::array<std::deque<Event>, NChannels> buffers;
 
+    //Define treshold value for Plates. 
+    //                            Det(0)  1   2   3   4   5   6   7
+    std::array<double> Ethresh = {0,     10, 10, 10, 10, 10, 10,  0};
+
 
     // Continue reading events and filling buffers until End of File
     bool eof = false;
@@ -80,6 +84,13 @@ int main(int argc, char** argv)
                     continue;
                 }
                 PlateEvent = buffers[i].front();
+                
+                //Threshold cut for the PlateEvent energy
+                if (PlateEvent.energy < Ethresh[i]) {
+                    buffers[i].pop_front();
+                    continue;
+                }
+
                 // Calculate the time difference between the PlateEvent and the DetectorEvent
                 // Determine which event occurred earlier and calculate the absolute time difference
                 // implement a way to handle unsigned integer overflow when calculating the time difference
