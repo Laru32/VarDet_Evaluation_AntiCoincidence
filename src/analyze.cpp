@@ -40,8 +40,8 @@ int main(int argc, char** argv)
     std::array<std::deque<Event>, NChannels> buffers;
 
     //Define treshold value for Plates. 
-    //                            Det(0)  1   2   3   4   5   6   7
-    std::array<double> Ethresh = {0,     10, 10, 10, 10, 10, 10,  0};
+    //                               Det(0)  1     2     3     4     5     6     7
+    std::array<double, 8> Ethresh = {0.0,   10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 0.0};
 
 
     // Continue reading events and filling buffers until End of File
@@ -84,9 +84,9 @@ int main(int argc, char** argv)
                     continue;
                 }
                 PlateEvent = buffers[i].front();
-                
+
                 //Threshold cut for the PlateEvent energy
-                if (PlateEvent.energy < Ethresh[i]) {
+                if (PlateEvent.adc < Ethresh[i]) {
                     buffers[i].pop_front();
                     continue;
                 }
