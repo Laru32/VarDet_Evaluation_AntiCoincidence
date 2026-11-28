@@ -1,0 +1,106 @@
+#include "binreader.hh"
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+namespace {
+template<class T> void Read(std::FILE* f, T& value) {
+    if (std::fread(&value, 1, sizeof(value), f) != sizeof(value))
+        throw std::runtime_error("Truncated BIN record");
+}
+}
+
+CompassBinReader::CompassBinReader(std::string run_directory, bool first_file_header_present)
+    : first_file_header_present_(first_file_header_present) {
+    directory = (fs::path(run_directory) / "RAW").string() + "/";
+    waveform_samples_present = !first_file_header_present_;
+    for (const auto& entry : fs::directory_iterator(directory)) {
+        if (entry.is_regular_file() &&
+            (entry.path().extension() == ".BIN" || entry.path().extension() == ".bin"))
+            binfilenames.push_back(entry.path().filename().string());
+    }
+    std::sort(binfilenames.begin(), binfilenames.end());
+    if (binfilenames.empty()) throw std::runtime_error("No BIN files in " + directory);
+    OpenFile();
+}
+
+CompassBinReader::~CompassBinReader() {
+    if (fin) std::fclose(fin);
+}
+
+void CompassBinReader::OpenFile() {
+    if (fin) { std::fclose(fin); fin = nullptr; }
+    fin = std::fopen((directory + binfilenames.at(ifile)).c_str(), "rb");
+    if (!fin) throw std::runtime_error("Cannot open " + binfilenames.at(ifile));
+    try {
+        if (ifile == 0 && first_file_header_present_) {
+            std::uint16_t header;
+            Read(fin, header);
+            // Only the original reader's energy layout is supported.
+            if (!(header & 1) || (header & 6))
+                throw std::runtime_error("Unsupported BIN energy field layout");
+            waveform_samples_present = (header & 8) != 0;
+        }
+    } catch (...) { std::fclose(fin); fin = nullptr; throw; }
+}
+
+void CompassBinReader::SetFileNum(int file_start, int file_num) {
+    if (file_start < 0 || static_cast<std::size_t>(file_start) >= binfilenames.size())
+        throw std::out_of_range("Invalid starting file");
+    ifile = file_start;
+    stopfile = file_num > 0 ? file_start + std::min(file_num, static_cast<int>(binfilenames.size()) - file_start) : -1;
+    OpenFile();
+    n = 0;
+}
+
+bool CompassBinReader::GetEvent(std::int16_t* Channel, std::int64_t* TimeStamp,
+                                std::int16_t* Energy_ch, std::uint32_t* Flags,
+                                char* optWaveformCode, std::int32_t* optNumSamples) {
+    if (!fin) return false;
+    if (!Channel || !TimeStamp || !Energy_ch || !Flags)
+        throw std::invalid_argument("Null event output pointer");
+    std::int16_t Board;
+    while (true) {
+        auto bytes = std::fread(&Board, 1, sizeof(Board), fin);
+        if (bytes == sizeof(Board)) break;
+        if (bytes != 0 || std::ferror(fin)) throw std::runtime_error("Truncated BIN record or read error");
+        std::cout << "Reached end of file " << binfilenames[ifile] << ", read " << n << " events\n";
+        ++ifile;
+        if ((stopfile >= 0 && ifile >= stopfile) || static_cast<std::size_t>(ifile) >= binfilenames.size()) {
+            std::fclose(fin); fin = nullptr; return false;
+        }
+        OpenFile();
+    }
+    Read(fin, *Channel);
+    Read(fin, *TimeStamp);
+    Read(fin, *Energy_ch);
+    Read(fin, *Flags);
+    Sample.clear();
+    if (optWaveformCode) *optWaveformCode = 0;
+    if (optNumSamples) *optNumSamples = 0;
+    if (waveform_samples_present) {
+        char waveformCode;
+        std::int32_t numSamples;
+        Read(fin, waveformCode);
+        Read(fin, numSamples);
+        if (numSamples < 0) throw std::runtime_error("Negative waveform length");
+        // Check remaining file size before allocating waveform storage.
+        auto pos = std::ftell(fin);
+        if (pos < 0 || std::fseek(fin, 0, SEEK_END) != 0) throw std::runtime_error("Cannot seek BIN file");
+        auto end = std::ftell(fin);
+        if (end < pos || std::fseek(fin, pos, SEEK_SET) != 0 ||
+            static_cast<std::uint64_t>(numSamples) * sizeof(std::int16_t) > static_cast<std::uint64_t>(end - pos))
+            throw std::runtime_error("Truncated waveform");
+        Sample.resize(numSamples);
+        if (numSamples && std::fread(Sample.data(), sizeof(Sample[0]), Sample.size(), fin) != Sample.size())
+            throw std::runtime_error("Truncated waveform");
+        if (optWaveformCode) *optWaveformCode = waveformCode;
+        if (optNumSamples) *optNumSamples = numSamples;
+    }
+    ++n;
+    return true;
+}
+
+std::int16_t CompassBinReader::GetWaveformSample(int i) { return Sample.at(i); }
