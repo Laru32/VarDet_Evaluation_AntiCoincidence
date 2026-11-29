@@ -13,6 +13,7 @@ add_executable(analysis
     src/cuts.cpp
     src/spectra.cpp
     src/event_buffer.cpp
+    src/process_monitor.cpp
 )
 
 target_include_directories(analysis PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

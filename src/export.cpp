@@ -53,10 +53,10 @@ void FinalizeExport(const Spectra& S)
     }
 
     fout->cd();
-    S.raw->Write();
-    S.withoutACSFlag->Write();
-    S.outsidePlateMultiplicityCut->Write();
-    S.withinPlateMultiplicityCut->Write();
+    S.h_raw->Write();
+    S.h_cc_Full_acs->Write();
+    S.h_cc_inMPL_acs->Write();
+    S.h_acs_MPL->Write();
     tout->Write();
     fout->Close();
     fout = nullptr;

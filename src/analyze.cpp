@@ -9,6 +9,7 @@
 #include "cuts.hpp"
 #include "spectra.hpp"
 #include "event_buffer.hpp"
+#include "process_monitor.hpp"
 
 
 int main(int argc, char** argv)
@@ -17,6 +18,9 @@ int main(int argc, char** argv)
         std::cerr << "Usage: ./analysis <path/to/RAW/> [output.root]" << std::endl;
         return 1;
     }
+
+    // ActiVATE RAM and time Monitor.
+    ProcessMonitor monitor;
 
     CompassBinReader reader(argv[1], true /* first file has header */);
     const std::string outputFilename = argc >= 3 ? argv[2] : "analysis_output.root";
@@ -46,10 +50,18 @@ int main(int argc, char** argv)
 
     // Continue reading events and filling buffers until End of File
     bool eof = false;
+    const auto readNextEvent = [&]() {
+        bool isDetectorEvent = false;
+        const bool hasEvent = GetNextEvent(reader, buffers, &isDetectorEvent);
+        if (isDetectorEvent) {
+            monitor.RecordDetectorEvent();
+        }
+        return hasEvent;
+    };
 
     //Load the first bufferSize events into the buffers
     for (int i = 0; i < bufferSize; i++) {
-        if (!GetNextEvent(reader, buffers)) {
+        if (!readNextEvent()) {
             eof = true;
             break; // No more events to read
         }   
@@ -71,7 +83,7 @@ int main(int argc, char** argv)
             DetectorEvent = buffers[0].front();
             buffers[0].pop_front();
         } else {
-            eof = !GetNextEvent(reader, buffers);
+            eof = !readNextEvent();
             continue; // Skip to the next iteration if no events are available
         }
 
@@ -80,7 +92,7 @@ int main(int argc, char** argv)
                 //  lade neue events bis sie zu weit in der zukunft liegen oder die buffer leer sind
                 if (buffers[i].empty()) {
                     if (eof) break;
-                    eof = !GetNextEvent(reader, buffers);
+                    eof = !readNextEvent();
                     continue;
                 }
                 PlateEvent = buffers[i].front();

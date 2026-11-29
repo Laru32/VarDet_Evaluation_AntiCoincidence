@@ -3,8 +3,13 @@
 #include <cstdint>
 
 bool GetNextEvent(CompassBinReader& reader,
-                  std::array<std::deque<Event>, 8>& buffers)
+                  std::array<std::deque<Event>, 8>& buffers,
+                  bool* isDetectorEvent)
 {
+    if (isDetectorEvent) {
+        *isDetectorEvent = false;
+    }
+
     std::int16_t channel;
     std::int64_t timestamp;
     std::int16_t energy;
@@ -14,6 +19,10 @@ bool GetNextEvent(CompassBinReader& reader,
 
     if (reader.GetEvent(&channel, &timestamp, &energy, &flags,
                         &waveformCode, &numSamples)) {
+        if (isDetectorEvent) {
+            *isDetectorEvent = channel == 0;
+        }
+
         Event ev{};
         ev.det = channel;
         ev.time = timestamp;

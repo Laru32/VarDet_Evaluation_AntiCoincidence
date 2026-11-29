@@ -3,34 +3,35 @@
 void InitSpectra(Spectra& S)
 {
     constexpr int adcChannels = 16383;
-    S.raw = new TH1D("raw", "Raw ADC;ADC channel;Events",
-                     adcChannels, 0, adcChannels);
-    S.withoutACSFlag = new TH1D("withoutACSFlag", "Events without ACS flag;ADC channel;Events", adcChannels, 0, adcChannels);
-    S.outsidePlateMultiplicityCut = new TH1D(
-        "outsidePlateMultiplicityCut",
-        "Events not satisfying 1 <= ACS plates <= 2;ADC channel;Events",
-        adcChannels, 0, adcChannels);
-    S.withinPlateMultiplicityCut = new TH1D(
-        "withinPlateMultiplicityCut",
-        "Events satisfying 1 <= ACS plates <= 2;ADC channel;Events",
-        adcChannels, 0, adcChannels);
+    //create raw spectrum histogram
+    S.h_raw = new TH1D("raw", "Raw ADC;ADC channel;Events", adcChannels, 0, adcChannels);
+    //create histogram for events without ACS flag(without Muon - coincidences)
+    S.h_cc_Full_acs = new TH1D("cc_Full_acs", "Events with full ACS;ADC channel;Events", adcChannels, 0, adcChannels);
+    //create histogram for events outside the plate multiplicity cut (outside 1 <= ACS plates <= 2)
+    S.h_cc_inMPL_acs = new TH1D("cc_inMPL_acs", "Events not satisfying 1 <= ACS plates <= 2;ADC channel;Events", adcChannels, 0, adcChannels);
+    //create histogram for events within the plate multiplicity cut (within 1 <= ACS plates <= 2)
+    S.h_acs_MPL = new TH1D("acs_MPL", "Events satisfying 1 <= ACS plates <= 2;ADC channel;Events", adcChannels, 0, adcChannels);
 }
 
 void AccumulateSpectra(Spectra& S, const Event& ev)
 {
-    S.raw->Fill(ev.adc);
+    // Fill the raw spectrum histogram with the ADC value of the event
+    S.h_raw->Fill(ev.adc);
 
-
+    // Fill the histogram for events without ACS flag (without Muon - coincidences)
     if (!ev.acs) {
-        S.withoutACSFlag->Fill(ev.adc);
+        S.h_cc_Full_acs->Fill(ev.adc);
     }
 
+    // Fill the histogram for events outside the plate multiplicity cut (outside 1 <= ACS plates <= 2)
+    // and the histogram for events within the plate multiplicity cut (within 1 <= ACS plates <= 2)
     const bool withinPlateMultiplicityCut =
         ev.acs_Nplates > 0 && ev.acs_Nplates <= 2;
 
+    // Fill the appropriate histogram based on whether the event is within the plate multiplicity cut
     if (withinPlateMultiplicityCut) {
-        S.withinPlateMultiplicityCut->Fill(ev.adc);
+        S.h_acs_MPL->Fill(ev.adc);
     } else {
-        S.outsidePlateMultiplicityCut->Fill(ev.adc);
+        S.h_cc_inMPL_acs->Fill(ev.adc);
     }
 }

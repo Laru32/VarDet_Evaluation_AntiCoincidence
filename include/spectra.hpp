@@ -5,10 +5,10 @@
 #include "TH1D.h"
 
 struct Spectra {
-    TH1D* raw = nullptr;
-    TH1D* withoutACSFlag = nullptr;
-    TH1D* outsidePlateMultiplicityCut = nullptr;
-    TH1D* withinPlateMultiplicityCut = nullptr;
+    TH1D* h_raw = nullptr;
+    TH1D* h_cc_Full_acs = nullptr;
+    TH1D* h_cc_inMPL_acs = nullptr;
+    TH1D* h_acs_MPL = nullptr;
 };
 
 void InitSpectra(Spectra& S);
