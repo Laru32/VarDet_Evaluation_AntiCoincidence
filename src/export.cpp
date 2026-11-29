@@ -30,6 +30,7 @@ void InitExport(const std::string& filename)
     tout->Branch("extra",       &treeEvent.extra,       "extra/i");
     tout->Branch("pileup",      &treeEvent.pileup,      "pileup/O");
     tout->Branch("acs",         &treeEvent.acs,         "acs/O");
+    tout->Branch("vibration",   &treeEvent.vibration,    "vibration/O");
     tout->Branch("acs_Nplates", &treeEvent.acs_Nplates, "acs_Nplates/I");
     tout->Branch("acs_det",     treeEvent.acs_det,      "acs_det[8]/I");
     tout->Branch("acs_dt",      treeEvent.acs_dt,       "acs_dt[8]/D");
@@ -57,6 +58,7 @@ void FinalizeExport(const Spectra& S)
     S.h_cc_Full_acs->Write();
     S.h_cc_inMPL_acs->Write();
     S.h_acs_MPL->Write();
+    S.h_vibration->Write();
     tout->Write();
     fout->Close();
     fout = nullptr;

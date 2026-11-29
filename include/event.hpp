@@ -15,6 +15,7 @@ struct Event
     bool     pileup;
 
     bool     acs;
+    bool     vibration;
 
     int      acs_Nplates;
     

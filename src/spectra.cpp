@@ -11,6 +11,8 @@ void InitSpectra(Spectra& S)
     S.h_cc_inMPL_acs = new TH1D("cc_inMPL_acs", "Events not satisfying 1 <= ACS plates <= 2;ADC channel;Events", adcChannels, 0, adcChannels);
     //create histogram for events within the plate multiplicity cut (within 1 <= ACS plates <= 2)
     S.h_acs_MPL = new TH1D("acs_MPL", "Events satisfying 1 <= ACS plates <= 2;ADC channel;Events", adcChannels, 0, adcChannels);
+    //create histogram for events with vibration flag
+    S.h_vibration = new TH1D("vibration", "Events with vibration flag;ADC channel;Events", adcChannels, 0, adcChannels);
 }
 
 void AccumulateSpectra(Spectra& S, const Event& ev)
@@ -33,5 +35,10 @@ void AccumulateSpectra(Spectra& S, const Event& ev)
         S.h_acs_MPL->Fill(ev.adc);
     } else {
         S.h_cc_inMPL_acs->Fill(ev.adc);
+    }
+
+    // Fill the histogram for events with vibration flag
+    if (ev.vibration) {
+        S.h_vibration->Fill(ev.adc);    
     }
 }

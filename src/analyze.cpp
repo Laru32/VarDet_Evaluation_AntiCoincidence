@@ -16,8 +16,8 @@ int main(int argc, char** argv)
 {   
     // Check for the correct number of command-line arguments
     // Maybe set a default output filename if not provided
-    if (argc < 2) {
-        std::cerr << "Usage: ./analysis <path/to/RAW/> [output.root]" << std::endl;
+    if (argc < 3) {
+        std::cerr << "Usage: ./analysis [Detector_name] <path/to/RAW/> [output.root]" << std::endl;
         return 1;
     }
 
@@ -25,10 +25,10 @@ int main(int argc, char** argv)
     ProcessMonitor monitor;
 
     // Initialize the CompassBinReader, maybe with the first file having a header
-    CompassBinReader reader(argv[1], true /* first file has header */);
+    CompassBinReader reader(argv[2], true /* first file has header */);
     
     // Initialize the output file for analysis results
-    const std::string outputFilename = argc >= 3 ? argv[2] : "analysis_output.root";
+    const std::string outputFilename = argc >= 4 ? argv[3] : "analysis_output.root";
     InitExport(outputFilename);
 
     //Initialize the spectra structure to hold histograms
@@ -40,12 +40,32 @@ int main(int argc, char** argv)
     const int NChannels = 8; // Assuming 8 channels, adjust as needed
     std::array<std::deque<Event>, NChannels> buffers;
 
-    //Define treshold value for Plates. 
-    //                                     Det(0)  1     2     3     4     5     6     7
-    std::array<double, 8> Ethresh =     {0.0,    10.0,  10.0, 10.0, 10.0, 10.0, 10.0, 0.0};
-    std::array<bool, 8> Channel_usage = {true ,  false, true, true, true, true, true, false};
+    //Define treshold value for Plates and which channels are used for the analysis
+    std::array<double, 8> Ethresh; 
+    std::array<bool, 8> Channel_usage;
+    std::uint64_t coincidenceWindow;
+    std::uint64_t vibrationWindow;
 
+    //Implement different detector setups based on the first command line argument
+    const std::string detectorName = argv[1];
 
+    if (detectorName == "TU1") {
+        //                 Det(0)  1      2      3     4      5     6     7
+        Ethresh =         {0.0,    10.0,  1120., 640., 1280., 640., 640., 0.0};
+        Channel_usage =   {true,   false, true,  true, true,  true, true, false};
+        coincidenceWindow = 2e6;
+        vibrationWindow =   4e6;
+    } else if (detectorName == "TU2") {
+        //                 Det(0)  1      2     3     4     5     6     7
+        Ethresh =         {0.0,    10.0,  10.0, 10.0, 10.0, 10.0, 10.0, 0.0};
+        Channel_usage =   {true,   false, true, true, true, true, true, true};
+        coincidenceWindow = 2e6; 
+        vibrationWindow =   4e6;
+    } else {
+        std::cerr << "Unknown detector name: " << detectorName << std::endl;
+        return 1;
+    }
+    
     // Continue reading events and filling buffers until End of File
     bool eof = false;
 
@@ -62,6 +82,11 @@ int main(int argc, char** argv)
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     ////////////////////////////////////////////////////////////////////////////////
 
+
+    // Initialize a variable to keep track of the previous DetectorEvent for vibration detection
+    bool has_previous_event = false;
+    Event DetectorEvent_prev;
+    
     // Process events in order of timestamp as long as there are events in the buffers 
     // and we haven't reached the end of the file
     while (!eof || !buffers[0].empty()) {
@@ -78,6 +103,11 @@ int main(int argc, char** argv)
         } else {
             eof = !readNextEvent();
             continue; // Skip to the next iteration if no events are available
+        }
+
+        // Check for vibration events based on the time difference between the current and previous DetectorEvent
+        if (has_previous_event && DetectorEvent.time - DetectorEvent_prev.time < vibrationWindow) {
+            DetectorEvent.vibration = true;
         }
 
         // Process events from the other channels (1 to 7) and check for coincidences with the DetectorEvent
@@ -110,7 +140,8 @@ int main(int argc, char** argv)
                 const std::uint64_t delta = plateEarlier
                     ? DetectorEvent.time - PlateEvent.time
                     : PlateEvent.time - DetectorEvent.time;
-                constexpr std::uint64_t coincidenceWindow = 2'000'000;
+
+                
                 // Check if the PlateEvent is to far in the past 
                 if (plateEarlier && delta >= coincidenceWindow) {
                     buffers[i].pop_front();
@@ -135,6 +166,10 @@ int main(int argc, char** argv)
                 }
             }
         }
+
+        //Load the last DetectorEvent into the previous event variable for comparison in the next iteration
+        DetectorEvent_prev = DetectorEvent;
+        has_previous_event = true;
 
         // Füllt Detektorevent nach gewünschten Cuts in die Spektren und exportiert es in die Output-Datei
         // Lookup function defition in spectra.cpp
