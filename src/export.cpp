@@ -59,6 +59,7 @@ void FinalizeExport(const Spectra& S)
     S.h_cc_inMPL_acs->Write();
     S.h_acs_MPL->Write();
     S.h_vibration->Write();
+    S.h_pileup->Write();
     tout->Write();
     fout->Close();
     fout = nullptr;
