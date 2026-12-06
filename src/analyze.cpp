@@ -38,6 +38,11 @@ int main(int argc, char** argv)
 
     //create a buffer for each channel to store events
     const int NChannels = 8; // Assuming 8 channels, adjust as needed
+
+    //std::deque (double-ended queue) is an indexed sequence container
+    //that allows fast insertion and deletion at both its beginning and its end. 
+    // In addition, insertion and deletion at either end of a deque never invalidates 
+    // pointers or references to the rest of the elements. 
     std::array<std::deque<Event>, NChannels> buffers;
 
     //Define treshold value for Plates and which channels are used for the analysis
@@ -58,7 +63,7 @@ int main(int argc, char** argv)
     } else if (detectorName == "TU2") {
         //                 Det(0)  1      2     3     4     5     6     7
         Ethresh =         {0.0,    10.0,  10.0, 10.0, 10.0, 10.0, 10.0, 0.0};
-        Channel_usage =   {true,   false, true, true, true, true, true, true};
+        Channel_usage =   {true,   false, true, true, true, true, true, false};
         coincidenceWindow = 2e6; 
         vibrationWindow =   4e6;
     } else {

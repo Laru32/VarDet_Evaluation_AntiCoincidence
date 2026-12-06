@@ -1,11 +1,52 @@
 #include "binreader.hh"
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
 namespace {
+bool NaturalLess(const std::string& lhs, const std::string& rhs) {
+    std::size_t i = 0;
+    std::size_t j = 0;
+    while (i < lhs.size() && j < rhs.size()) {
+        const auto left = static_cast<unsigned char>(lhs[i]);
+        const auto right = static_cast<unsigned char>(rhs[j]);
+        if (std::isdigit(left) && std::isdigit(right)) {
+            std::size_t left_end = i;
+            std::size_t right_end = j;
+            while (left_end < lhs.size() &&
+                   std::isdigit(static_cast<unsigned char>(lhs[left_end]))) ++left_end;
+            while (right_end < rhs.size() &&
+                   std::isdigit(static_cast<unsigned char>(rhs[right_end]))) ++right_end;
+
+            std::size_t left_significant = i;
+            std::size_t right_significant = j;
+            while (left_significant < left_end && lhs[left_significant] == '0') ++left_significant;
+            while (right_significant < right_end && rhs[right_significant] == '0') ++right_significant;
+
+            const auto left_digits = left_end - left_significant;
+            const auto right_digits = right_end - right_significant;
+            if (left_digits != right_digits) return left_digits < right_digits;
+            const int comparison = lhs.compare(left_significant, left_digits,
+                                               rhs, right_significant, right_digits);
+            if (comparison != 0) return comparison < 0;
+
+            const auto left_width = left_end - i;
+            const auto right_width = right_end - j;
+            if (left_width != right_width) return left_width < right_width;
+            i = left_end;
+            j = right_end;
+            continue;
+        }
+        if (left != right) return left < right;
+        ++i;
+        ++j;
+    }
+    return i == lhs.size() && j != rhs.size();
+}
+
 template<class T> void Read(std::FILE* f, T& value) {
     if (std::fread(&value, 1, sizeof(value), f) != sizeof(value))
         throw std::runtime_error("Truncated BIN record");
@@ -21,7 +62,7 @@ CompassBinReader::CompassBinReader(std::string run_directory, bool first_file_he
             (entry.path().extension() == ".BIN" || entry.path().extension() == ".bin"))
             binfilenames.push_back(entry.path().filename().string());
     }
-    std::sort(binfilenames.begin(), binfilenames.end());
+    std::sort(binfilenames.begin(), binfilenames.end(), NaturalLess);
     if (binfilenames.empty()) throw std::runtime_error("No BIN files in " + directory);
     OpenFile();
 }
