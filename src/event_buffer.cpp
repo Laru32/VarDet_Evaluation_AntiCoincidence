@@ -10,12 +10,12 @@ bool GetNextEvent(CompassBinReader& reader,
         *isDetectorEvent = false;
     }
 
-    std::uint16_t channel;
-    std::uint64_t timestamp;
-    std::uint16_t energy;
+    std::int16_t channel;
+    std::int64_t timestamp;
+    std::int16_t energy;
     std::uint32_t flags;
     char waveformCode;
-    std::uint32_t numSamples;
+    std::int32_t numSamples;
 
     if (reader.GetEvent(&channel, &timestamp, &energy, &flags,
                         &waveformCode, &numSamples)) {
