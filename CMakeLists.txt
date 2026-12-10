@@ -13,6 +13,7 @@ add_executable(analysis
     src/cuts.cpp
     src/spectra.cpp
     src/event_buffer.cpp
+    src/MonteCarloRebin.cpp
     src/process_monitor.cpp
 )
 

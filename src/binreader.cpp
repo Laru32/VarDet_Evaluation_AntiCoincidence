@@ -131,12 +131,21 @@ bool CompassBinReader::GetEvent(std::int16_t* Channel, std::int64_t* TimeStamp,
         auto pos = std::ftell(fin);
         if (pos < 0 || std::fseek(fin, 0, SEEK_END) != 0) throw std::runtime_error("Cannot seek BIN file");
         auto end = std::ftell(fin);
-        if (end < pos || std::fseek(fin, pos, SEEK_SET) != 0 ||
-            static_cast<std::uint64_t>(numSamples) * sizeof(std::int16_t) > static_cast<std::uint64_t>(end - pos))
-            throw std::runtime_error("Truncated waveform");
+        if (end < pos || std::fseek(fin, pos, SEEK_SET) != 0)
+            throw std::runtime_error("Cannot determine remaining BIN file size");
+        const auto waveform_bytes = static_cast<std::uint64_t>(numSamples) * sizeof(std::int16_t);
+        const auto remaining_bytes = static_cast<std::uint64_t>(end - pos);
+        if (waveform_bytes > remaining_bytes) {
+            throw std::runtime_error(
+                "Truncated waveform in " + binfilenames[ifile] + " at event " +
+                std::to_string(n) + ": " + std::to_string(numSamples) +
+                " samples require " + std::to_string(waveform_bytes) +
+                " bytes, but only " + std::to_string(remaining_bytes) + " remain");
+        }
         Sample.resize(numSamples);
         if (numSamples && std::fread(Sample.data(), sizeof(Sample[0]), Sample.size(), fin) != Sample.size())
-            throw std::runtime_error("Truncated waveform");
+            throw std::runtime_error("Could not read waveform samples in " + binfilenames[ifile] +
+                                     " at event " + std::to_string(n));
         if (optWaveformCode) *optWaveformCode = waveformCode;
         if (optNumSamples) *optNumSamples = numSamples;
     }

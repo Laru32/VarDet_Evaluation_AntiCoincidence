@@ -1,8 +1,12 @@
 #include "export.hpp"
+#include "MonteCarloRebin.hpp"
+#include "TDirectory.h"
 #include "TFile.h"
 #include "TTree.h"
 
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 static TFile* fout = nullptr;
 static TTree* tout = nullptr;
@@ -47,19 +51,45 @@ void ExportEvent(const Event& ev)
     tout->Fill();
 }
 
-void FinalizeExport(const Spectra& S)
+void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1)
 {
     if (fout == nullptr || tout == nullptr) {
         throw std::logic_error("Export is not initialized");
     }
 
     fout->cd();
-    S.h_raw->Write();
-    S.h_cc_Full_acs->Write();
-    S.h_cc_inMPL_acs->Write();
-    S.h_acs_MPL->Write();
-    S.h_vibration->Write();
-    S.h_pileup->Write();
+    TDirectory* raw_directory = fout->mkdir("raw");
+    TDirectory* calibrated_directory = fout->mkdir("calib");
+    if (raw_directory == nullptr || calibrated_directory == nullptr) {
+        throw std::runtime_error("Could not create raw/ and calib/ ROOT directories");
+    }
+
+    const std::vector<TH1D*> spectra = {
+        S.h_raw,
+        S.h_cc_Full_acs,
+        S.h_cc_inMPL_acs,
+        S.h_acs_MPL,
+        S.h_vibration,
+        S.h_pileup
+    };
+
+    raw_directory->cd();
+    for (TH1D* spectrum : spectra) {
+        spectrum->Write();
+    }
+
+    calibrated_directory->cd();
+    for (TH1D* spectrum : spectra) {
+        const std::string calibrated_name = spectrum == S.h_raw
+            ? "h_ce"
+            : std::string(spectrum->GetName()) + "_ce";
+        TH1D* calibrated_spectrum =
+            MonteCarloRebin(spectrum, cal_p0, cal_p1, calibrated_name);
+        calibrated_spectrum->Write();
+        delete calibrated_spectrum;
+    }
+
+    fout->cd();
     tout->Write();
     fout->Close();
     fout = nullptr;

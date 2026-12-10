@@ -1,6 +1,8 @@
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 
 #include "binreader.hh"
@@ -11,13 +13,33 @@
 #include "event_buffer.hpp"
 #include "process_monitor.hpp"
 
+namespace {
+
+bool ParseFiniteDouble(const char* text, double& value)
+{
+    errno = 0;
+    char* end = nullptr;
+    value = std::strtod(text, &end);
+    return errno != ERANGE && end != text && *end == '\0' && std::isfinite(value);
+}
+
+}
 
 int main(int argc, char** argv)
 {   
-    // Check for the correct number of command-line arguments
-    // Maybe set a default output filename if not provided
-    if (argc < 3) {
-        std::cerr << "Usage: ./analysis [Detector_name] <path/to/RAW/> [output.root]" << std::endl;
+    if (argc != 6) {
+        std::cerr << "Usage: ./analysis <Detector_name> <path/to/run/> "
+                     "<output.root> <p0> <p1>" << std::endl;
+        return 1;
+    }
+
+    double cal_p0 = 0.0;
+    double cal_p1 = 0.0;
+    if (!ParseFiniteDouble(argv[4], cal_p0) ||
+        !ParseFiniteDouble(argv[5], cal_p1) ||
+        cal_p1 <= 0.0) {
+        std::cerr << "Error: p0 and p1 must be finite numbers and p1 must be positive."
+                  << std::endl;
         return 1;
     }
 
@@ -28,7 +50,7 @@ int main(int argc, char** argv)
     CompassBinReader reader(argv[2], true /* first file has header */);
     
     // Initialize the output file for analysis results
-    const std::string outputFilename = argc >= 4 ? argv[3] : "analysis_output.root";
+    const std::string outputFilename = argv[3];
     InitExport(outputFilename);
 
     //Initialize the spectra structure to hold histograms
@@ -184,5 +206,5 @@ int main(int argc, char** argv)
         ExportEvent(DetectorEvent);
     }
 
-    FinalizeExport(spectra);
+    FinalizeExport(spectra, cal_p0, cal_p1);
 }

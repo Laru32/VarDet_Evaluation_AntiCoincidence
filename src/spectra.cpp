@@ -15,6 +15,13 @@ void InitSpectra(Spectra& S)
     S.h_vibration = new TH1D("h_vibration", "Events with vibration flag;ADC channel;Events", adcChannels, 0, adcChannels);
     //create histogram for events with pileup flag
     S.h_pileup = new TH1D("h_pileup", "Events with pileup flag;ADC channel;Events", adcChannels, 0, adcChannels);
+
+    S.h_raw->SetDirectory(nullptr);
+    S.h_cc_Full_acs->SetDirectory(nullptr);
+    S.h_cc_inMPL_acs->SetDirectory(nullptr);
+    S.h_acs_MPL->SetDirectory(nullptr);
+    S.h_vibration->SetDirectory(nullptr);
+    S.h_pileup->SetDirectory(nullptr);
 }
 
 void AccumulateSpectra(Spectra& S, const Event& ev)

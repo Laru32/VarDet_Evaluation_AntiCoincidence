@@ -12,6 +12,6 @@ void InitExport(const std::string& filename);
 void ExportEvent(const Event& ev);
 
 // Schreibt TTree und Spektren und schließt die Datei
-void FinalizeExport(const Spectra& S);
+void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1);
 
 #endif
