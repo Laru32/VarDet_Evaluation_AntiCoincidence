@@ -1,5 +1,7 @@
 #include "spectra.hpp"
 
+#include <stdexcept>
+
 void InitSpectra(Spectra& S)
 {
     constexpr int adcChannels = 16383;
@@ -22,10 +24,29 @@ void InitSpectra(Spectra& S)
     S.h_acs_MPL->SetDirectory(nullptr);
     S.h_vibration->SetDirectory(nullptr);
     S.h_pileup->SetDirectory(nullptr);
+
+    S.h_t = nullptr;
+    S.hasTimeEvents = false;
+    S.firstTimestamp = 0;
+    S.lastTimestamp = 0;
+    S.detectorEventCount = 0;
+    S.eventsPerTenSeconds.clear();
 }
 
 void AccumulateSpectra(Spectra& S, const Event& ev)
 {
+    constexpr std::uint64_t picosecondsPerTenSeconds = 10'000'000'000'000ULL;
+    if (!S.hasTimeEvents) {
+        S.hasTimeEvents = true;
+        S.firstTimestamp = ev.time;
+    } else if (ev.time < S.lastTimestamp) {
+        throw std::runtime_error("Detector timestamps are not monotonically increasing");
+    }
+    S.lastTimestamp = ev.time;
+    ++S.detectorEventCount;
+    ++S.eventsPerTenSeconds[
+        (ev.time - S.firstTimestamp) / picosecondsPerTenSeconds];
+
     // Fill the raw spectrum histogram with the ADC value of the event
     S.h_raw->Fill(ev.adc);
 

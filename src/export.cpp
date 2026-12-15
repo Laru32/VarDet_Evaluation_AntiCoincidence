@@ -2,11 +2,11 @@
 #include "MonteCarloRebin.hpp"
 #include "TDirectory.h"
 #include "TFile.h"
-#include "TParameter.h"
 #include "TTree.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -55,33 +55,19 @@ void ExportEvent(const Event& ev)
     tout->Fill();
 }
 
-void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1,
-                    const RunTiming& timing)
+void FinalizeExport(Spectra& S, double cal_p0, double cal_p1)
 {
     if (fout == nullptr || tout == nullptr) {
         throw std::logic_error("Export is not initialized");
-    }
-    if (!timing.hasDetectorEvents) {
-        throw std::runtime_error("Cannot determine run duration: no detector events");
-    }
-
-    constexpr double secondsPerPicosecond = 1e-12;
-    const double liveTimeSeconds =
-        static_cast<double>(timing.lastDetectorTimestamp -
-                            timing.firstDetectorTimestamp) * secondsPerPicosecond;
-    if (!std::isfinite(liveTimeSeconds) || liveTimeSeconds <= 0.0) {
-        throw std::runtime_error("Cannot create time-normalized spectra: run duration is zero");
-    }
-    const double timeBins = std::ceil(liveTimeSeconds);
-    if (timeBins > std::numeric_limits<int>::max()) {
-        throw std::overflow_error("Run duration is too long for the time histogram");
     }
 
     fout->cd();
     TDirectory* raw_directory = fout->mkdir("raw");
     TDirectory* calibrated_directory = fout->mkdir("calib");
-    if (raw_directory == nullptr || calibrated_directory == nullptr) {
-        throw std::runtime_error("Could not create raw/ and calib/ ROOT directories");
+    TDirectory* rate_directory = fout->mkdir("insec");
+    if (raw_directory == nullptr || calibrated_directory == nullptr ||
+        rate_directory == nullptr) {
+        throw std::runtime_error("Could not create raw/, calib/, and insec/ ROOT directories");
     }
 
     const std::vector<TH1D*> spectra = {
@@ -93,33 +79,42 @@ void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1,
         S.h_pileup
     };
 
+    constexpr std::uint64_t picosecondsPerTenSeconds = 10'000'000'000'000ULL;
+    const std::uint64_t durationTicks = S.hasTimeEvents
+        ? S.lastTimestamp - S.firstTimestamp
+        : 0;
+    const std::uint64_t numberOfTimeBins = S.hasTimeEvents
+        ? std::max<std::uint64_t>(
+              1, durationTicks / picosecondsPerTenSeconds +
+                     (durationTicks % picosecondsPerTenSeconds != 0))
+        : 1;
+    const double runDurationSeconds =
+        static_cast<double>(durationTicks) * 1e-12;
+    if (!std::isfinite(runDurationSeconds) || runDurationSeconds <= 0.0) {
+        throw std::runtime_error("Cannot create events-per-second spectra for a zero-duration run");
+    }
+    if (numberOfTimeBins > static_cast<std::uint64_t>(std::numeric_limits<int>::max())) {
+        throw std::overflow_error("Run duration is too long for the 10-second time histogram");
+    }
+    const int timeBins = static_cast<int>(numberOfTimeBins);
+    S.h_t = new TH1D(
+        "h_t", "Detector events over run time;Time since first event (s);Events",
+        timeBins, 0.0, static_cast<double>(timeBins) * 10.0);
+    S.h_t->SetDirectory(nullptr);
+    for (const auto& bin : S.eventsPerTenSeconds) {
+        const auto zeroBasedBin = std::min(bin.first, numberOfTimeBins - 1);
+        const int histogramBin = static_cast<int>(zeroBasedBin) + 1;
+        const double count = static_cast<double>(bin.second);
+        S.h_t->SetBinContent(histogramBin, count);
+        S.h_t->SetBinError(histogramBin, std::sqrt(count));
+    }
+    S.h_t->SetEntries(static_cast<double>(S.detectorEventCount));
+
     raw_directory->cd();
     for (TH1D* spectrum : spectra) {
         spectrum->Write();
     }
-
-    const int numberOfTimeBins = std::max(1, static_cast<int>(timeBins));
-    TH1D h_t("h_t", "Detector events over run time;Time since run start (s);Events",
-             numberOfTimeBins, 0.0, liveTimeSeconds);
-    h_t.SetDirectory(nullptr);
-    for (const auto& bin : timing.eventsPerSecond) {
-        const double binCenter = static_cast<double>(bin.first) + 0.5;
-        const double time = std::min(binCenter, std::nextafter(liveTimeSeconds, 0.0));
-        const int histogramBin = h_t.FindBin(time);
-        const double count = static_cast<double>(bin.second);
-        const double updatedCount = h_t.GetBinContent(histogramBin) + count;
-        h_t.SetBinContent(histogramBin, updatedCount);
-        h_t.SetBinError(histogramBin, std::sqrt(updatedCount));
-    }
-    h_t.SetEntries(static_cast<double>(timing.detectorEventCount));
-    h_t.Write();
-
-    TH1D* h_ccs = static_cast<TH1D*>(S.h_raw->Clone("h_ccs"));
-    h_ccs->SetDirectory(nullptr);
-    h_ccs->SetTitle("Raw spectrum per second;ADC channel;Events / s");
-    h_ccs->Scale(1.0 / liveTimeSeconds);
-    h_ccs->Write();
-    delete h_ccs;
+    S.h_t->Write();
 
     calibrated_directory->cd();
     for (TH1D* spectrum : spectra) {
@@ -129,20 +124,24 @@ void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1,
         TH1D* calibrated_spectrum =
             MonteCarloRebin(spectrum, cal_p0, cal_p1, calibrated_name);
         calibrated_spectrum->Write();
-        if (spectrum == S.h_raw) {
-            TH1D* h_ces = static_cast<TH1D*>(calibrated_spectrum->Clone("h_ces"));
-            h_ces->SetDirectory(nullptr);
-            h_ces->SetTitle("Calibrated spectrum per second;#font[12]{E} / keV;Events / s");
-            h_ces->Scale(1.0 / liveTimeSeconds);
-            h_ces->Write();
-            delete h_ces;
-        }
+
+        rate_directory->cd();
+        TH1D* rate_spectrum =
+            static_cast<TH1D*>(calibrated_spectrum->Clone(calibrated_name.c_str()));
+        rate_spectrum->SetDirectory(nullptr);
+        rate_spectrum->Scale(1.0 / runDurationSeconds);
+        rate_spectrum->GetYaxis()->SetTitle("Events / s per bin");
+        rate_spectrum->Write();
+        delete rate_spectrum;
+
+        calibrated_directory->cd();
         delete calibrated_spectrum;
     }
+    S.h_t->Write();
+    rate_directory->cd();
+    S.h_t->Write();
 
     fout->cd();
-    TParameter<double> livetime("livetime_seconds", liveTimeSeconds);
-    livetime.Write();
     tout->Write();
     fout->Close();
     fout = nullptr;
