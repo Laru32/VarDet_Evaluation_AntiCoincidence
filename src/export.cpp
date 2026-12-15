@@ -2,8 +2,12 @@
 #include "MonteCarloRebin.hpp"
 #include "TDirectory.h"
 #include "TFile.h"
+#include "TParameter.h"
 #include "TTree.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -51,10 +55,26 @@ void ExportEvent(const Event& ev)
     tout->Fill();
 }
 
-void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1)
+void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1,
+                    const RunTiming& timing)
 {
     if (fout == nullptr || tout == nullptr) {
         throw std::logic_error("Export is not initialized");
+    }
+    if (!timing.hasDetectorEvents) {
+        throw std::runtime_error("Cannot determine run duration: no detector events");
+    }
+
+    constexpr double secondsPerPicosecond = 1e-12;
+    const double liveTimeSeconds =
+        static_cast<double>(timing.lastDetectorTimestamp -
+                            timing.firstDetectorTimestamp) * secondsPerPicosecond;
+    if (!std::isfinite(liveTimeSeconds) || liveTimeSeconds <= 0.0) {
+        throw std::runtime_error("Cannot create time-normalized spectra: run duration is zero");
+    }
+    const double timeBins = std::ceil(liveTimeSeconds);
+    if (timeBins > std::numeric_limits<int>::max()) {
+        throw std::overflow_error("Run duration is too long for the time histogram");
     }
 
     fout->cd();
@@ -78,6 +98,29 @@ void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1)
         spectrum->Write();
     }
 
+    const int numberOfTimeBins = std::max(1, static_cast<int>(timeBins));
+    TH1D h_t("h_t", "Detector events over run time;Time since run start (s);Events",
+             numberOfTimeBins, 0.0, liveTimeSeconds);
+    h_t.SetDirectory(nullptr);
+    for (const auto& bin : timing.eventsPerSecond) {
+        const double binCenter = static_cast<double>(bin.first) + 0.5;
+        const double time = std::min(binCenter, std::nextafter(liveTimeSeconds, 0.0));
+        const int histogramBin = h_t.FindBin(time);
+        const double count = static_cast<double>(bin.second);
+        const double updatedCount = h_t.GetBinContent(histogramBin) + count;
+        h_t.SetBinContent(histogramBin, updatedCount);
+        h_t.SetBinError(histogramBin, std::sqrt(updatedCount));
+    }
+    h_t.SetEntries(static_cast<double>(timing.detectorEventCount));
+    h_t.Write();
+
+    TH1D* h_ccs = static_cast<TH1D*>(S.h_raw->Clone("h_ccs"));
+    h_ccs->SetDirectory(nullptr);
+    h_ccs->SetTitle("Raw spectrum per second;ADC channel;Events / s");
+    h_ccs->Scale(1.0 / liveTimeSeconds);
+    h_ccs->Write();
+    delete h_ccs;
+
     calibrated_directory->cd();
     for (TH1D* spectrum : spectra) {
         const std::string calibrated_name = spectrum == S.h_raw
@@ -86,10 +129,20 @@ void FinalizeExport(const Spectra& S, double cal_p0, double cal_p1)
         TH1D* calibrated_spectrum =
             MonteCarloRebin(spectrum, cal_p0, cal_p1, calibrated_name);
         calibrated_spectrum->Write();
+        if (spectrum == S.h_raw) {
+            TH1D* h_ces = static_cast<TH1D*>(calibrated_spectrum->Clone("h_ces"));
+            h_ces->SetDirectory(nullptr);
+            h_ces->SetTitle("Calibrated spectrum per second;#font[12]{E} / keV;Events / s");
+            h_ces->Scale(1.0 / liveTimeSeconds);
+            h_ces->Write();
+            delete h_ces;
+        }
         delete calibrated_spectrum;
     }
 
     fout->cd();
+    TParameter<double> livetime("livetime_seconds", liveTimeSeconds);
+    livetime.Write();
     tout->Write();
     fout->Close();
     fout = nullptr;

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 
 #include "binreader.hh"
 #include "event.hpp"
@@ -113,6 +114,7 @@ int main(int argc, char** argv)
     // Initialize a variable to keep track of the previous DetectorEvent for vibration detection
     bool has_previous_event = false;
     Event DetectorEvent_prev;
+    RunTiming timing;
     
     // Process events in order of timestamp as long as there are events in the buffers 
     // and we haven't reached the end of the file
@@ -131,6 +133,19 @@ int main(int argc, char** argv)
             eof = !readNextEvent();
             continue; // Skip to the next iteration if no events are available
         }
+
+        if (!timing.hasDetectorEvents) {
+            timing.hasDetectorEvents = true;
+            timing.firstDetectorTimestamp = DetectorEvent.time;
+        } else if (DetectorEvent.time < timing.lastDetectorTimestamp) {
+            throw std::runtime_error("Detector timestamps are not monotonically increasing");
+        }
+        timing.lastDetectorTimestamp = DetectorEvent.time;
+        ++timing.detectorEventCount;
+        constexpr std::uint64_t picosecondsPerSecond = 1'000'000'000'000ULL;
+        const std::uint64_t elapsedTicks =
+            DetectorEvent.time - timing.firstDetectorTimestamp;
+        ++timing.eventsPerSecond[elapsedTicks / picosecondsPerSecond];
 
         // Check for vibration events based on the time difference between the current and previous DetectorEvent
         if (has_previous_event && DetectorEvent.time - DetectorEvent_prev.time < vibrationWindow) {
@@ -206,5 +221,5 @@ int main(int argc, char** argv)
         ExportEvent(DetectorEvent);
     }
 
-    FinalizeExport(spectra, cal_p0, cal_p1);
+    FinalizeExport(spectra, cal_p0, cal_p1, timing);
 }

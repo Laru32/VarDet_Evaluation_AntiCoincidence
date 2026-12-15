@@ -6,12 +6,7 @@
 
 #include "TRandom3.h"
 
-TH1D* MonteCarloRebin(
-    TH1D* adc_histogram,
-    double cal_p0,
-    double cal_p1,
-    const std::string& output_name,
-    unsigned int seed)
+TH1D* MonteCarloRebin(TH1D* adc_histogram, double cal_p0, double cal_p1, const std::string& output_name, unsigned int seed)
 {
     if (adc_histogram == nullptr) {
         throw std::invalid_argument("MonteCarloRebin requires an input histogram");
