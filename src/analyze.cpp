@@ -88,6 +88,12 @@ int main(int argc, char** argv)
         Channel_usage =   {true,   false, true, true, true, true, true, false};
         coincidenceWindow = 2e6; 
         vibrationWindow =   4e6;
+    } else if (detectorName == "TU8") {
+        //                 Det(0)  1      2     3     4     5     6     7
+        Ethresh =         {0.0,    10.0,  10.0, 10.0, 10.0, 10.0, 10.0, 0.0};
+        Channel_usage =   {true,   false, false, false, false, false, false, false};
+        coincidenceWindow = 2e6; 
+        vibrationWindow =   4e6;
     } else {
         std::cerr << "Unknown detector name: " << detectorName << std::endl;
         return 1;
